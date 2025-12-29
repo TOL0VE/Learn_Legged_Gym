@@ -39,20 +39,48 @@ from isaacgym import gymutil
 from legged_gym import LEGGED_GYM_ROOT_DIR, LEGGED_GYM_ENVS_DIR
 
 def class_to_dict(obj) -> dict:
-    if not  hasattr(obj,"__dict__"):
+    # --- 第 1 步：递归的“刹车片” (终止条件) ---
+    # 如果 obj 只是一个普通的数字、字符串、布尔值（没有 __dict__ 属性）
+    # 说明已经剥到底了，直接返回它自己。
+    if not hasattr(obj, "__dict__"):
         return obj
+    
     result = {}
+    
+    # --- 第 2 步：扫描对象全身 (内省) ---
+    # dir(obj) 会列出这个对象所有的属性名（包括方法、变量、内置属性）
     for key in dir(obj):
+        
+        # --- 第 3 步：过滤私货 ---
+        # 跳过所有以 "_" 开头的属性（比如 __init__, __class__ 等内置方法）
+        # 只保留我们定义的配置变量，比如 "learning_rate", "num_envs"
         if key.startswith("_"):
             continue
+        
         element = []
+        # getattr(obj, key) 等价于 obj.key
+        # 拿到属性对应的值
         val = getattr(obj, key)
+        
+        # --- 第 4 步：处理列表 (List) ---
+        # 如果这个值是一个列表（比如 hidden_dims = [256, 128]）
+        # 列表里的元素可能还是类对象，所以要循环递归处理
         if isinstance(val, list):
             for item in val:
+                # 🔄 递归调用自己！
                 element.append(class_to_dict(item))
+        
+        # --- 第 5 步：处理单个元素 ---
+        # 如果不是列表，直接递归处理这个值
+        # 如果 val 是个数字，第1步会直接返回数字；
+        # 如果 val 是个子配置类（如 cfg.terrain），第1步会判定它有 __dict__，继续往下剥
         else:
+            # 🔄 递归调用自己！
             element = class_to_dict(val)
+            
+        # 把处理好的东西塞进字典
         result[key] = element
+        
     return result
 
 def update_class_from_dict(obj, dict):
@@ -91,6 +119,16 @@ def parse_sim_params(args, cfg):
     sim_params.use_gpu_pipeline = args.use_gpu_pipeline
 
     # if sim options are provided in cfg, parse them and update/override above:
+    '''
+    # ❌ 如果没有那个函数，你就得这么写：
+    sim_params.dt = cfg["sim"]["dt"]
+    sim_params.gravity = gymapi.Vec3(0.0, 0.0, -9.81)
+    sim_params.physx.num_threads = cfg["sim"]["physx"]["num_threads"]
+    sim_params.physx.solver_type = 1 if cfg["sim"]["physx"]["solver_type"] == "TGS" else 0
+    # ...还要写几十行...
+    # ✅ 一行顶几十行
+    gymutil.parse_sim_config(cfg["sim"], sim_params)
+    '''
     if "sim" in cfg:
         gymutil.parse_sim_config(cfg["sim"], sim_params)
 
